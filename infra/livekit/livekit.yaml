@@ -1,0 +1,77 @@
+# LiveKit server — local development configuration.
+#
+# !! IMPORTANT !!  livekit-server does NOT expand ${ENV_VAR} inside this file. Every value
+# here must be a literal. That is why:
+#   * API key SECRETS are injected via the LIVEKIT_KEYS environment variable
+#     (see docker-compose.yml) — no secret is ever committed to this repo.
+#   * The webhook `api_key` below is the key NAME only ("devkey"), which is not sensitive.
+#     If you change LIVEKIT_API_KEY in .env you must change it here too.
+#
+# For production see infra/livekit/livekit.prod.yaml.
+
+port: 7880
+
+rtc:
+  # Single muxed UDP port for ALL participants' media. This is the modern LiveKit
+  # deployment style: one firewall rule instead of a 10k-port range, and container
+  # start-up stays instant. Throughput is unaffected — an SFU demuxes by SSRC, not by port.
+  udp_port: 7882
+  # TCP fallback for corporate/hotel networks that block UDP outright. Slower and more
+  # jitter-prone than UDP, but keeps the call alive instead of failing to connect.
+  tcp_port: 7881
+  # Local dev only: the server is reached over localhost, so don't try to discover a
+  # public IP (that probe adds seconds to start-up and yields a useless candidate).
+  use_external_ip: false
+
+  # !! THE SINGLE MOST IMPORTANT LINE FOR LOCAL DEVELOPMENT !!
+  #
+  # Without this, LiveKit advertises the address it sees on its own interface — inside
+  # Docker that is a private bridge address such as 172.18.0.4. Your browser runs on the
+  # HOST, cannot route to 172.18.0.4, and so every ICE candidate fails: signalling
+  # succeeds, participants appear, and then the call dies with "lost contact with the
+  # media server". Pinning the advertised address to the loopback that Docker publishes
+  # the ports on makes candidates reachable.
+  #
+  # Testing from ANOTHER MACHINE on your LAN? Change this to your host's LAN address
+  # (e.g. 192.168.1.42) and set NEXT_PUBLIC_APP_URL / LIVEKIT_URL to match — 127.0.0.1
+  # means "this machine" to every other device on the network.
+  #
+  # In production, delete this and set use_external_ip: true instead.
+  node_ip: 127.0.0.1
+
+# No `redis:` block here on purpose. LiveKit only needs Redis to share routing state
+# across MULTIPLE server nodes; a single dev node uses in-process routing, which is
+# faster and one less thing to break. The app's own Redis (presence, rate limiting) is
+# entirely separate. See livekit.prod.yaml for the multi-node setup.
+
+room:
+  # Rooms are created explicitly by the application when it mints the first token, which
+  # is what lets us enforce per-room participant limits. auto_create stays on so a
+  # transient management-API failure degrades to "room still works" instead of "call fails".
+  auto_create: true
+  # Tear the room down 5 minutes after the last participant leaves. LiveKit rooms are
+  # ephemeral; the durable record lives in PostgreSQL.
+  empty_timeout: 300
+  departure_timeout: 20
+  max_participants: 20
+
+# Delivered to the app so it can maintain presence and audit trails. `host.docker.internal`
+# resolves to the Docker host, which reaches the Next.js app whether it runs via
+# `npm run dev` or in the `app` compose profile (both listen on host port 3000).
+webhook:
+  api_key: devkey
+  urls:
+    - http://host.docker.internal:3000/api/livekit/webhook
+
+logging:
+  level: info
+  json: false
+
+# Uncomment to advertise an external TURN server to clients. Not needed when everyone is
+# on the same machine or LAN — see docs/TURN.md.
+# turn_servers:
+#   - host: turn.yourdomain.com
+#     port: 3478
+#     protocol: udp
+#     username: gameroom
+#     credential: your-turn-password

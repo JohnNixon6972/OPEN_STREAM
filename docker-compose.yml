@@ -1,0 +1,134 @@
+# GameRoom — local development stack.
+#
+#   docker compose up -d
+#       Starts PostgreSQL, Redis and LiveKit. Run the Next.js app on your host with
+#       `npm run dev` — this is the fastest inner loop and the flow the README uses.
+#
+#   docker compose --profile app up -d --build
+#       Additionally builds and runs the Next.js app in a container (port 3000).
+#
+#   docker compose --profile turn up -d
+#       Additionally starts coturn. Not needed when everyone is on the same machine or
+#       LAN; required as soon as a participant sits behind symmetric NAT. See docs/TURN.md.
+#
+# Media note: LiveKit multiplexes all WebRTC traffic onto a single UDP port (7882) plus a
+# TCP fallback (7881), rather than a 50000-60000 range. That keeps container start-up fast
+# and the firewall rules trivial. See infra/livekit/livekit.yaml.
+
+name: gameroom
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gameroom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — copy .env.example to .env}
+      POSTGRES_DB: ${POSTGRES_DB:-gameroom}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-gameroom} -d ${POSTGRES_DB:-gameroom}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      --appendonly no
+      --save ""
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD}', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  livekit:
+    image: livekit/livekit-server:v1.11.0
+    restart: unless-stopped
+    # No depends_on redis: a single LiveKit node uses in-process routing (see livekit.yaml).
+    command: --config /etc/livekit.yaml
+    environment:
+      # Keys are injected here rather than committed to infra/livekit/livekit.yaml so no
+      # secret ever lands in git. Format is "<key>: <secret>".
+      LIVEKIT_KEYS: '${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required}'
+      # Referenced from livekit.yaml as ${LIVEKIT_API_KEY} to sign outgoing webhooks.
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - ./infra/livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - '7880:7880' # HTTP signalling / WebSocket
+      - '7881:7881' # WebRTC over TCP (fallback for UDP-blocked networks)
+      - '7882:7882/udp' # WebRTC over UDP (muxed — all peers share this one port)
+    extra_hosts:
+      # Lets LiveKit deliver webhooks to the app whether it runs on the host
+      # (`npm run dev`) or in the `app` profile (which publishes 3000 on the host).
+      - 'host.docker.internal:host-gateway'
+
+  coturn:
+    image: coturn/coturn:4.7
+    restart: unless-stopped
+    profiles: ['turn']
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --realm=${TURN_REALM:-localhost}
+      - --user=${TURN_USERNAME:-gameroom}:${TURN_PASSWORD:?TURN_PASSWORD is required}
+      - --min-port=50000
+      - --max-port=50019
+    volumes:
+      - ./infra/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - '3478:3478'
+      - '3478:3478/udp'
+      - '5349:5349'
+      - '5349:5349/udp'
+      - '50000-50019:50000-50019/udp'
+
+  app:
+    profiles: ['app']
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      # Inside the compose network the app reaches postgres/redis by service name.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-gameroom}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gameroom}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      # Browser-facing URL — must be reachable from the user's machine, not from the container.
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      # Management API URL — resolved on the compose network.
+      LIVEKIT_INTERNAL_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      TURN_SERVER_URL: ${TURN_SERVER_URL:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_PASSWORD: ${TURN_PASSWORD:-}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      RATE_LIMIT_DISABLED: 'false'
+    ports:
+      - '3000:3000'
+
+volumes:
+  postgres-data:

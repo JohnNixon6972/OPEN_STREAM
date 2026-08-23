@@ -1,0 +1,62 @@
+# Caddy reverse proxy for a production GameRoom deployment.
+#
+# Caddy terminates TLS and obtains/renews certificates from Let's Encrypt automatically.
+# It fronts exactly TWO things:
+#   1. the Next.js application (HTTP + the app's own WebSocket-free API)
+#   2. the LiveKit *signalling* endpoint (HTTP upgrade -> WebSocket)
+#
+# It deliberately does NOT front WebRTC media. Media flows browser <-> LiveKit directly
+# over UDP 7882 / TCP 7881. Proxying it would add a hop, break ICE, and destroy latency.
+#
+# Replace yourdomain.com / livekit.yourdomain.com and set an email for ACME.
+
+{
+	email admin@yourdomain.com
+	# Uncomment while testing to avoid Let's Encrypt rate limits:
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+# --- Application -------------------------------------------------------------
+yourdomain.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# getDisplayMedia() and getUserMedia() are only available in a secure context and
+		# are gated by Permissions-Policy. Screen share breaks silently without this.
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()"
+		-Server
+	}
+
+	reverse_proxy app:3000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+# --- LiveKit signalling ------------------------------------------------------
+# Only the WebSocket handshake and the management API travel through here. Keep the
+# read timeout generous: the signalling socket is long-lived for the whole call.
+livekit.yourdomain.com {
+	encode zstd gzip
+
+	reverse_proxy livekit:7880 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		# LiveKit keeps signalling sockets open for the duration of a session.
+		transport http {
+			read_timeout 24h
+			write_timeout 24h
+		}
+	}
+}
+
+# --- TURN over TLS (optional) -------------------------------------------------
+# coturn needs a certificate for turns:. The simplest supported route is to let Caddy
+# issue one for turn.yourdomain.com and share the file with coturn — see docs/TURN.md.
+turn.yourdomain.com {
+	respond "GameRoom TURN" 200
+}

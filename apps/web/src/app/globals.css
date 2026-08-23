@@ -1,0 +1,232 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/*
+ * GameRoom design tokens.
+ *
+ * Dark-first: this is an application people run beside a full-screen game, often at
+ * night, so the default is a near-black surface that does not glow. Light mode exists and
+ * is complete, but it is the secondary case.
+ *
+ * The palette is deliberately NOT Discord's. Instead of a saturated blurple it uses a
+ * cool near-black base (a hint of blue in the neutrals, never grey-green) with a single
+ * high-chroma mint accent for anything actionable and a warm amber reserved exclusively
+ * for "live" states — someone is sharing, someone is transmitting. Reserving amber for
+ * liveness means a glance at the sidebar answers "is anything happening?" without reading
+ * a word.
+ *
+ * Colours are in oklch so that lightness steps are perceptually even; the same numeric
+ * gap looks like the same gap whether the hue is mint or red.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --radius: 0.7rem;
+
+  /* Light theme */
+  --background: oklch(0.98 0.004 260);
+  --foreground: oklch(0.2 0.015 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.015 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.015 260);
+  --primary: oklch(0.66 0.15 165);
+  --primary-foreground: oklch(0.99 0.01 165);
+  --secondary: oklch(0.95 0.006 260);
+  --secondary-foreground: oklch(0.25 0.015 260);
+  --muted: oklch(0.95 0.006 260);
+  --muted-foreground: oklch(0.5 0.015 260);
+  --accent: oklch(0.95 0.006 260);
+  --accent-foreground: oklch(0.25 0.015 260);
+  --destructive: oklch(0.58 0.22 27);
+  --destructive-foreground: oklch(0.99 0.01 27);
+  --border: oklch(0.9 0.008 260);
+  --input: oklch(0.9 0.008 260);
+  --ring: oklch(0.66 0.15 165);
+
+  --live: oklch(0.75 0.16 70);
+  --live-foreground: oklch(0.2 0.03 70);
+  --surface: oklch(0.96 0.005 260);
+  --surface-raised: oklch(1 0 0);
+  --stage: oklch(0.93 0.006 260);
+}
+
+.dark {
+  /*
+   * Four distinct near-black levels. Depth in a dark UI comes from stacked surfaces plus
+   * a hairline border, not from shadows — shadows are nearly invisible against black.
+   */
+  --background: oklch(0.16 0.011 265);
+  --foreground: oklch(0.96 0.004 265);
+  --card: oklch(0.2 0.013 265);
+  --card-foreground: oklch(0.96 0.004 265);
+  --popover: oklch(0.22 0.014 265);
+  --popover-foreground: oklch(0.96 0.004 265);
+
+  --primary: oklch(0.79 0.16 163);
+  --primary-foreground: oklch(0.18 0.04 163);
+
+  --secondary: oklch(0.26 0.014 265);
+  --secondary-foreground: oklch(0.95 0.004 265);
+  --muted: oklch(0.26 0.014 265);
+  --muted-foreground: oklch(0.68 0.011 265);
+  --accent: oklch(0.29 0.016 265);
+  --accent-foreground: oklch(0.96 0.004 265);
+
+  --destructive: oklch(0.62 0.21 22);
+  --destructive-foreground: oklch(0.98 0.01 22);
+
+  --border: oklch(0.3 0.014 265);
+  --input: oklch(0.32 0.015 265);
+  --ring: oklch(0.79 0.16 163);
+
+  /* Reserved for liveness only — sharing, transmitting, recording. */
+  --live: oklch(0.8 0.16 72);
+  --live-foreground: oklch(0.2 0.04 72);
+
+  --surface: oklch(0.185 0.012 265);
+  --surface-raised: oklch(0.235 0.014 265);
+  /* The video stage sits behind letterboxed content: darker than everything else so the
+     picture itself is the brightest thing on screen. */
+  --stage: oklch(0.12 0.01 265);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-live: var(--live);
+  --color-live-foreground: var(--live-foreground);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-stage: var(--stage);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --animate-speaking: speaking 1.4s ease-in-out infinite;
+  --animate-live-pulse: live-pulse 2s ease-in-out infinite;
+}
+
+@keyframes speaking {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  html:not(.dark) {
+    color-scheme: light;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* Focus rings that are visible on black without being neon. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring/70;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 30%, transparent);
+  }
+}
+
+@layer utilities {
+  /*
+   * The video stage. `object-contain` on a letterboxed 16:9 share inside a 21:9 viewport
+   * leaves bars; painting them with --stage rather than pure black keeps the panel
+   * boundaries legible.
+   */
+  .stage-surface {
+    background:
+      radial-gradient(
+        ellipse 80% 60% at 50% 0%,
+        color-mix(in oklch, var(--primary) 5%, transparent),
+        transparent 70%
+      ),
+      var(--stage);
+  }
+
+  /* Hairline separator that survives on both themes. */
+  .hairline {
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--border) 70%, transparent);
+  }
+
+  .scrollbar-slim {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--border) 100%, transparent) transparent;
+  }
+
+  .scrollbar-slim::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scrollbar-slim::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--border) 100%, transparent);
+    border-radius: 999px;
+  }
+
+  .scrollbar-slim::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Respect a user's reduced-motion setting: the speaking ring and live pulse are the only
+   continuous animations in the app, and both are decorative. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

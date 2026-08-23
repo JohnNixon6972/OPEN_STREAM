@@ -1,0 +1,43 @@
+{
+  "name": "gameroom",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted private gaming rooms — voice + high-quality low-latency screen sharing over WebRTC/LiveKit.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace=@gameroom/web",
+    "build": "npm run db:generate && npm run build --workspace=@gameroom/web",
+    "start": "npm run start --workspace=@gameroom/web",
+    "lint": "npm run lint --workspace=@gameroom/web",
+    "typecheck": "npm run typecheck --workspace=@gameroom/web",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspace=@gameroom/web",
+    "test:unit": "npm run test:unit --workspace=@gameroom/web",
+    "test:integration": "npm run test:integration --workspace=@gameroom/web",
+    "db:generate": "prisma generate --schema packages/database/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema packages/database/prisma/schema.prisma",
+    "db:deploy": "prisma migrate deploy --schema packages/database/prisma/schema.prisma",
+    "db:studio": "prisma studio --schema packages/database/prisma/schema.prisma",
+    "db:seed": "tsx packages/database/prisma/seed.ts",
+    "infra:up": "docker compose up -d postgres redis livekit coturn",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs -f",
+    "db:reset": "prisma migrate reset --force --schema packages/database/prisma/schema.prisma",
+    "db:push": "prisma db push --schema packages/database/prisma/schema.prisma"
+  },
+  "devDependencies": {
+    "playwright": "^1.62.1",
+    "prettier": "3.9.6",
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "prisma": "6.19.3",
+    "tsx": "4.23.12",
+    "typescript": "5.9.3"
+  }
+}

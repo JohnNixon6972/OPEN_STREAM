@@ -1,0 +1,64 @@
+# LiveKit server — production configuration template.
+#
+# Copy to the server, adjust `use_external_ip` / turn_servers, and mount at /etc/livekit.yaml.
+#
+# !! livekit-server does NOT expand ${ENV_VAR} in this file — every value must be a
+# literal. API key secrets therefore come from the LIVEKIT_KEYS environment variable, and
+# any literal secret below (Redis password, TURN credential) means this file itself is a
+# secret: keep it out of git and mount it with 0600 ownership, or drop the `redis:` block
+# and run a single LiveKit node.
+#
+# REQUIRED FIREWALL RULES (see docs/DEPLOYMENT.md):
+#   TCP 7880   signalling (put behind TLS via Caddy/Nginx -> wss://)
+#   TCP 7881   WebRTC/TCP fallback  — must be open to the internet directly
+#   UDP 7882   WebRTC/UDP media     — must be open to the internet directly
+#
+# 7881/7882 must NOT be proxied. Media is end-to-server WebRTC and bypasses the HTTP
+# reverse proxy entirely; only the signalling WebSocket goes through Caddy.
+
+port: 7880
+
+rtc:
+  udp_port: 7882
+  tcp_port: 7881
+  # Discover and advertise the public IP of the VPS. Required on any cloud host where the
+  # instance sees a private address (AWS/GCP/Hetzner NAT).
+  use_external_ip: true
+  # If auto-discovery picks the wrong address (multi-homed hosts), pin it explicitly:
+  # node_ip: 203.0.113.10
+
+# Only required to run MORE THAN ONE LiveKit node behind a load balancer. A single node
+# does not need this block at all. The password must be a literal (no env expansion).
+# redis:
+#   address: redis:6379
+#   password: your-redis-password
+
+room:
+  auto_create: true
+  empty_timeout: 300
+  departure_timeout: 20
+  max_participants: 20
+
+# `api_key` is the key NAME from LIVEKIT_KEYS, not the secret. Must be a literal.
+webhook:
+  api_key: devkey
+  urls:
+    - https://yourdomain.com/api/livekit/webhook
+
+logging:
+  level: info
+  json: true
+
+# Advertise coturn to clients. LiveKit hands these to the browser in the ICE server list,
+# so participants behind symmetric NAT relay through TURN instead of failing to connect.
+turn_servers:
+  - host: turn.yourdomain.com
+    port: 3478
+    protocol: udp
+    username: gameroom
+    credential: change-me
+  - host: turn.yourdomain.com
+    port: 5349
+    protocol: tls
+    username: gameroom
+    credential: change-me

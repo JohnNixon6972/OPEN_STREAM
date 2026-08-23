@@ -1,0 +1,165 @@
+// GameRoom — persistent application data.
+//
+// Design notes:
+//  * Primary keys for user-facing resources (Room, Invite) are application-generated
+//    unguessable random identifiers (see packages/database/src/ids.ts), NOT sequential
+//    integers or predictable values. Room ids appear in URLs, so they double as
+//    capability-style handles: knowing the id is not sufficient to join, but leaking a
+//    sequential id would let anyone enumerate rooms.
+//  * Real-time / ephemeral state (who is currently connected, speaking, sharing) lives in
+//    Redis + LiveKit, never here. This schema only stores durable facts.
+//  * Every room-scoped row cascades on room delete so "delete room" is a single operation.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomRole {
+  OWNER
+  MODERATOR
+  MEMBER
+}
+
+model User {
+  id            String   @id
+  /// Display form, case preserved (e.g. "JohnNixon").
+  username      String
+  /// Lowercased copy used to enforce case-insensitive uniqueness.
+  usernameLower String   @unique
+  /// Always stored lowercased/normalized.
+  email         String   @unique
+  /// bcrypt hash. Never leaves the server, never logged.
+  passwordHash  String
+  avatarUrl     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions       Session[]
+  ownedRooms     Room[]       @relation("RoomOwner")
+  memberships    RoomMember[]
+  createdInvites Invite[]     @relation("InviteCreator")
+  bansIssued     RoomBan[]    @relation("BanIssuer")
+  bansReceived   RoomBan[]    @relation("BanSubject")
+  auditEvents    AuditLog[]   @relation("AuditActor")
+
+  @@index([createdAt])
+}
+
+/// Server-side session records. The cookie carries an opaque random token; only the
+/// SHA-256 hash of that token is stored, so a database dump cannot be replayed as a login.
+model Session {
+  id         String    @id
+  userId     String
+  tokenHash  String    @unique
+  userAgent  String?
+  /// Truncated / hashed client address, kept for abuse investigation only.
+  ipHash     String?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Room {
+  id              String   @id
+  name            String
+  ownerId         String
+  maxParticipants Int      @default(20)
+  isPrivate       Boolean  @default(true)
+  /// Room name presented to the LiveKit server. Derived from `id`, kept explicit so the
+  /// mapping can change without breaking existing rooms.
+  livekitRoom     String   @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner   User         @relation("RoomOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members RoomMember[]
+  invites Invite[]
+  bans    RoomBan[]
+
+  @@index([ownerId])
+  @@index([createdAt])
+}
+
+model RoomMember {
+  id         String   @id
+  roomId     String
+  userId     String
+  role       RoomRole @default(MEMBER)
+  joinedAt   DateTime @default(now())
+  /// Last time this member was seen connected. Updated from LiveKit webhooks; used to
+  /// order "recent rooms" on the dashboard.
+  lastSeenAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId, lastSeenAt])
+  @@index([roomId])
+}
+
+/// Invite links. `code` is a 22-character CSPRNG token and is the only secret required to
+/// request membership of a private room, so it is indexed uniquely and revocable.
+model Invite {
+  id          String    @id
+  roomId      String
+  code        String    @unique
+  createdById String
+  expiresAt   DateTime?
+  maxUses     Int?
+  useCount    Int       @default(0)
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  room      Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdBy User @relation("InviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@index([expiresAt])
+}
+
+model RoomBan {
+  id         String   @id
+  roomId     String
+  userId     String
+  bannedById String
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  room     Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User @relation("BanSubject", fields: [userId], references: [id], onDelete: Cascade)
+  bannedBy User @relation("BanIssuer", fields: [bannedById], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([roomId])
+}
+
+/// Append-only security/operations trail. Deliberately schema-light: `metadata` is JSON so
+/// new event types can be added without a migration.
+model AuditLog {
+  id           String   @id
+  action       String
+  actorId      String?
+  roomId       String?
+  targetUserId String?
+  metadata     Json?
+  ipHash       String?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}

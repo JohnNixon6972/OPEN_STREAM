@@ -1,0 +1,25 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.local
+.env.*.local
+!.env.example
+
+.DS_Store
+*.log
+npm-debug.log*
+
+# Prisma generated client
+packages/database/generated/
+
+# Docker volumes / local data
+.data/
+
+# End-to-end test artefacts
+scripts/.e2e-*.png

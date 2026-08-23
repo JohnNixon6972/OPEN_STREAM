@@ -1,0 +1,17 @@
+# Keep the build context small and never ship secrets or host-built artefacts.
+node_modules
+**/node_modules
+.next
+**/.next
+.git
+.github
+coverage
+**/coverage
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.data
+docs
+README.md
